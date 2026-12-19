@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>BLACK WARD — 廃病棟からの脱出</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <!-- 3D Viewport -->
+  <div id="game-container"></div>
+
+  <!-- Atmospheric Overlays (Bodycam / Found-Footage Horror FX) -->
+  <div id="vignette"></div>
+  <div id="danger-overlay"></div>
+  <div id="static-overlay"></div>
+  <div id="jumpscare-overlay" class="hidden">
+    <img id="jumpscare-img" alt="" />
+  </div>
+  <div id="locker-overlay" class="hidden">
+    <div class="locker-slats"></div>
+    <div class="locker-hint">ロッカーに潜伏中 ― [E] で出る（ライトを消すと安全）</div>
+  </div>
+  <div id="scanlines"></div>
+
+  <!-- Bodycam Frame -->
+  <div id="bodycam-frame" class="hidden">
+    <div class="cam-corner tl"></div>
+    <div class="cam-corner tr"></div>
+    <div class="cam-corner bl"></div>
+    <div class="cam-corner br"></div>
+    <div class="rec-indicator"><span class="rec-dot"></span>REC &nbsp;<span id="rec-time">00:00:00</span></div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="hud-top-left">
+      <div class="hud-stage" id="stage-badge">STAGE 1 / 3 ― 3F 旧病棟</div>
+      <div class="hud-objective" id="objective-text">目標: ヒューズを2本探し、配電室で非常電源を復旧せよ</div>
+      <div class="hud-counters">
+        <span class="counter-item">⚡ ヒューズ: <strong id="fuse-count">0</strong>/<span id="fuse-total">2</span></span>
+        <span class="counter-item">🔌 電源: <strong id="power-status" class="status-off">OFF</strong></span>
+        <span class="counter-item">💳 カードキー: <strong id="card-status" class="status-off">未入手</strong></span>
+        <span class="counter-item">📄 メモ: <strong id="note-count">0</strong>/<span id="note-total">5</span></span>
+      </div>
+    </div>
+
+    <div id="hud-top-right">
+      <div class="mini-hint pc-only">[Tab] 見取り図・メモ</div>
+      <div class="mini-hint pc-only">[C] しゃがむ ／ [M] ミュート</div>
+      <div class="mini-hint pc-only">[ESC] ポーズ・設定</div>
+      <div class="fps-readout" id="fps-counter">60 FPS</div>
+    </div>
+
+    <div id="crosshair"></div>
+    <div id="interact-prompt" class="hidden">[E] 調べる</div>
+    <div id="toast-message" class="hidden"></div>
+
+    <div id="hud-bottom">
+      <div id="stance-badge" class="stance-badge hidden">しゃがみ中（足音軽減）</div>
+      <div id="watcher-badge" class="watcher-badge hidden">👁 視線で拘束中 ― 目を離すな！</div>
+      <div class="bar-group">
+        <div class="bar-label">
+          <span>🔦 懐中電灯 <span class="pc-only">[F]</span></span>
+          <span id="battery-pct">100%</span>
+        </div>
+        <div class="bar-track">
+          <div id="battery-bar" class="bar-fill battery-fill"></div>
+        </div>
+      </div>
+      <div class="bar-group">
+        <div class="bar-label">
+          <span>🏃 スタミナ <span class="pc-only">[Shift]</span></span>
+          <span id="stamina-pct">100%</span>
+        </div>
+        <div class="bar-track">
+          <div id="stamina-bar" class="bar-fill stamina-fill"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Touch Controls (Mobile / Tablet) -->
+  <div id="touch-controls" class="hidden">
+    <div id="touch-look-zone"></div>
+
+    <div id="touch-top-btns">
+      <button type="button" id="tbtn-map" class="t-top-btn">🗺 マップ</button>
+      <button type="button" id="tbtn-pause" class="t-top-btn">⏸ ポーズ</button>
+    </div>
+
+    <div id="touch-joystick">
+      <div id="joy-base">
+        <div id="joy-knob"></div>
+      </div>
+    </div>
+
+    <div id="touch-actions">
+      <button type="button" id="tbtn-interact" class="t-btn t-interact">✋ 調べる</button>
+      <div class="t-action-row">
+        <button type="button" id="tbtn-sprint" class="t-btn">🏃 走る</button>
+        <button type="button" id="tbtn-crouch" class="t-btn">🧎 しゃがむ</button>
+        <button type="button" id="tbtn-light" class="t-btn active">🔦 ライト</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Title Screen -->
+  <div id="title-screen" class="screen-overlay">
+    <div class="title-box">
+      <div class="subtitle">FIRST-PERSON SURVIVAL HORROR</div>
+      <h1 class="game-title">BLACK WARD</h1>
+      <p class="jp-title">― 封鎖病棟 09 ―</p>
+      <p class="story-intro">
+        停電した封鎖病棟（全3ステージ）から脱出せよ。<br />
+        各フロアで<strong>ヒューズ</strong>を集めて<strong>配電盤</strong>の電源を復旧し、<strong>カードキー</strong>を手に入れて非常口を目指せ。<br />
+        ――ヒューズと電池の位置は毎回ランダム。追われたら<strong>ロッカーに隠れてライトを消せ</strong>。
+      </p>
+      <div class="controls-grid">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動 ／ <kbd>Shift</kbd> 走る</div>
+        <div><kbd>C</kbd> / <kbd>Ctrl</kbd> しゃがむ（ステルス）</div>
+        <div><kbd>F</kbd> 懐中電灯 ON/OFF</div>
+        <div><kbd>E</kbd> / <kbd>クリック</kbd> 扉・ロッカー・拾う</div>
+        <div><kbd>Tab</kbd> 病棟の見取り図・メモ</div>
+        <div><kbd>M</kbd> ミュート ／ <kbd>ESC</kbd> ポーズ</div>
+      </div>
+
+      <div class="settings-panel">
+        <div class="volume-control">
+          <button type="button" class="mute-btn" data-mute-btn title="全体ミュート切替">🔊</button>
+          <label class="volume-label">BGM</label>
+          <input type="range" class="volume-slider" data-bgm-slider min="0" max="100" value="65" />
+          <span class="volume-value" data-bgm-value>65%</span>
+        </div>
+        <div class="volume-control">
+          <span class="volume-spacer"></span>
+          <label class="volume-label">SE</label>
+          <input type="range" class="volume-slider" data-sfx-slider min="0" max="100" value="85" />
+          <span class="volume-value" data-sfx-value>85%</span>
+        </div>
+        <div class="volume-control">
+          <span class="volume-spacer"></span>
+          <label class="volume-label">感度</label>
+          <input type="range" class="volume-slider" data-sens-slider min="30" max="250" step="5" value="100" />
+          <span class="volume-value" data-sens-value>100%</span>
+        </div>
+        <div class="quality-control">
+          <span class="volume-label">画質</span>
+          <div class="quality-btns">
+            <button type="button" class="q-btn" data-quality="low">軽量</button>
+            <button type="button" class="q-btn active" data-quality="medium">標準</button>
+            <button type="button" class="q-btn" data-quality="high">高画質</button>
+          </div>
+          <button type="button" class="q-btn fs-btn" data-fullscreen-btn>⛶ フルスクリーン</button>
+        </div>
+      </div>
+
+      <div class="stage-select">
+        <div class="stage-select-label">開始ステージ選択（全3ステージ）</div>
+        <div class="stage-btns">
+          <button type="button" class="stage-btn active" data-stage="0">
+            <strong>STAGE 1</strong>
+            <span>3F 旧病棟</span>
+            <small>敵：患者09（追跡型）</small>
+          </button>
+          <button type="button" class="stage-btn" data-stage="1">
+            <strong>STAGE 2</strong>
+            <span>B1 地下霊安室</span>
+            <small>敵：執刀医（視線型）</small>
+          </button>
+          <button type="button" class="stage-btn" data-stage="2">
+            <strong>STAGE 3</strong>
+            <span>1F 正面ロビー</span>
+            <small>敵：盲目の狩人（聴覚型）</small>
+          </button>
+        </div>
+      </div>
+
+      <button id="btn-start" class="horror-btn">探索を開始する</button>
+      <p class="sound-note">※ ヘッドホン着用推奨（敵の足音が左右から聞こえます）／ スマホは横画面推奨</p>
+      <p class="credit-note">Audio: Mixkit Free SFX / Little Robot Sound Factory (CC-BY 3.0)</p>
+    </div>
+  </div>
+
+  <!-- Pause Screen -->
+  <div id="pause-screen" class="screen-overlay hidden">
+    <div class="modal-box">
+      <h2>PAUSED</h2>
+      <p class="muted">一時停止中</p>
+      <div class="settings-panel">
+        <div class="volume-control">
+          <button type="button" class="mute-btn" data-mute-btn title="全体ミュート切替">🔊</button>
+          <label class="volume-label">BGM</label>
+          <input type="range" class="volume-slider" data-bgm-slider min="0" max="100" value="65" />
+          <span class="volume-value" data-bgm-value>65%</span>
+        </div>
+        <div class="volume-control">
+          <span class="volume-spacer"></span>
+          <label class="volume-label">SE</label>
+          <input type="range" class="volume-slider" data-sfx-slider min="0" max="100" value="85" />
+          <span class="volume-value" data-sfx-value>85%</span>
+        </div>
+        <div class="volume-control">
+          <span class="volume-spacer"></span>
+          <label class="volume-label">感度</label>
+          <input type="range" class="volume-slider" data-sens-slider min="30" max="250" step="5" value="100" />
+          <span class="volume-value" data-sens-value>100%</span>
+        </div>
+        <div class="quality-control">
+          <span class="volume-label">画質</span>
+          <div class="quality-btns">
+            <button type="button" class="q-btn" data-quality="low">軽量</button>
+            <button type="button" class="q-btn active" data-quality="medium">標準</button>
+            <button type="button" class="q-btn" data-quality="high">高画質</button>
+          </div>
+          <button type="button" class="q-btn fs-btn" data-fullscreen-btn>⛶ フルスクリーン</button>
+        </div>
+      </div>
+      <div class="btn-col">
+        <button id="btn-resume" class="horror-btn">ゲームに戻る</button>
+        <button id="btn-open-map" class="horror-btn secondary">見取り図・メモを見る [Tab]</button>
+        <button id="btn-restart-pause" class="horror-btn secondary">このステージをやり直す</button>
+        <button id="btn-title-pause" class="horror-btn secondary">タイトルへ戻る</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Note Reader Modal -->
+  <div id="note-modal" class="screen-overlay hidden">
+    <div class="paper-box">
+      <div class="paper-header">
+        <span id="note-title">メモのタイトル</span>
+        <span id="note-index">1 / 5</span>
+      </div>
+      <div id="note-body" class="paper-body"></div>
+      <div class="paper-footer">
+        <button id="btn-close-note" class="horror-btn">閉じる [E / Space]</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Map & Notes Archive Modal -->
+  <div id="map-modal" class="screen-overlay hidden">
+    <div class="modal-box extra-wide">
+      <div class="map-modal-header">
+        <h2 id="map-modal-title">旧病棟 見取り図 ＆ 記録</h2>
+        <button id="btn-close-map" class="horror-btn">閉じる [Tab]</button>
+      </div>
+      <div class="map-modal-grid">
+        <div class="map-pane">
+          <canvas id="map-canvas" width="380" height="380"></canvas>
+          <div class="map-legend">
+            <span><i class="dot player"></i>現在地</span>
+            <span><i class="dot locker"></i>ロッカー</span>
+            <span><i class="dot obj"></i>重要設備</span>
+          </div>
+        </div>
+        <div class="notes-pane">
+          <h3>回収したメモ</h3>
+          <div id="notes-list" class="notes-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="gameover-screen" class="screen-overlay hidden">
+    <div class="modal-box danger">
+      <h2 class="blood-text">YOU DIED</h2>
+      <p id="gameover-reason">暗闇の「患者09」に捕まった――</p>
+      <div class="stats-row" id="gameover-stats"></div>
+      <div class="btn-col">
+        <button id="btn-retry" class="horror-btn">このステージに再挑戦</button>
+        <button id="btn-title-gameover" class="horror-btn secondary">タイトルへ戻る</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stage Clear Transition Screen -->
+  <div id="stage-clear-screen" class="screen-overlay hidden">
+    <div class="modal-box stage-clear">
+      <div class="stage-clear-tag" id="stage-clear-sub">3F 旧病棟 ― 突破</div>
+      <h2 class="escape-text" id="stage-clear-title">STAGE 1 CLEAR</h2>
+      <p class="stage-clear-story" id="stage-clear-text"></p>
+      <div class="stats-row" id="stage-clear-stats"></div>
+      <div class="btn-col">
+        <button id="btn-next-stage" class="horror-btn">次のステージへ進む</button>
+        <button id="btn-title-stageclear" class="horror-btn secondary">タイトルへ戻る</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Escape / Clear Screen -->
+  <div id="victory-screen" class="screen-overlay hidden">
+    <div class="modal-box victory">
+      <div class="stage-clear-tag">ALL STAGES CLEARED</div>
+      <h2 class="escape-text">ESCAPED</h2>
+      <p id="victory-story" class="stage-clear-story">正面玄関の重い防火シャッターが上がり、あなたは悪夢の封鎖病棟09から完全に生還した。</p>
+      <div class="stats-row" id="victory-stats"></div>
+      <div class="btn-col">
+        <button id="btn-play-again" class="horror-btn">STAGE 1 からもう一度遊ぶ</button>
+        <button id="btn-title-victory" class="horror-btn secondary">タイトルへ戻る</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets-data.js"></script>
+  <script src="sfx-data.js"></script>
+  <script src="textures.js"></script>
+  <script src="audio.js"></script>
+  <script src="stages.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
